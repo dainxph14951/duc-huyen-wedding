@@ -17,11 +17,11 @@ function element() {
     remove() { this.parent.children = this.parent.children.filter((child) => child !== this); },
   };
 }
-function setup({ rows = [], gate = false, reduced = false, fail = false, pages, bubbleHeight = 40 } = {}) {
+function setup({ rows = [], gate = false, reduced = false, fail = false, pages, bubbleHeight = 40, endpoint } = {}) {
   const wall = element(), list = element(), body = element();
   body.classList.toggle('gate-open', gate);
   wall.querySelector = () => list;
-  const doc = { hidden: false, body, handlers: {}, querySelector: () => wall, createElement() { const node = element(); node.offsetHeight = bubbleHeight; return node; }, addEventListener(name, callback) { this.handlers[name] = callback; } };
+  const doc = { hidden: false, body, handlers: {}, querySelector: (selector) => selector === '#wishWall' ? wall : { content: endpoint }, createElement() { const node = element(); node.offsetHeight = bubbleHeight; return node; }, addEventListener(name, callback) { this.handlers[name] = callback; } };
   const timers = new Map(), requests = [];
   let timerId = 0;
   runInNewContext(source, {
@@ -119,6 +119,13 @@ test('fetches beyond 100 wishes and deduplicates IDs before playback', async () 
     ui.tick();
   }
   assert.equal(total, 101);
+});
+test('loads public wishes from the configured Worker URL', async () => {
+  const endpoint = 'https://wishes.example.com/api/wishes';
+  const ui = setup({ rows, endpoint });
+  await flush();
+  assert.deepEqual(ui.requests, [endpoint + '?offset=0']);
+  assert.equal(ui.wall.hidden, false);
 });
 test('empty data or network failure keeps the overlay hidden', async () => {
   for (const fail of [false, true]) {

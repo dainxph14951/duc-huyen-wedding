@@ -1,0 +1,13 @@
+name = "wedding-wishes"
+main = "worker/wishes.mjs"
+compatibility_date = "2026-11-04"
+
+[vars]
+WISHES_ALLOWED_ORIGINS = "https://duc-huyen-wedding.vercel.app"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wedding-wishes"
+# Replace with the database ID from Cloudflare before remote migration or deployment.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "worker/migrations"

@@ -42,6 +42,17 @@ function renderInvitation(template, requestUrl) {
       (_, start, end) => start + canonical + end);
 }
 
+function configureWishesApi(template, endpoint) {
+  if (!endpoint) return template;
+  const url = URL.parse(endpoint);
+  const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname);
+  const valid = url && (url.protocol === "https:" || (isLocal && url.protocol === "http:"))
+    && !url.username && !url.password && url.pathname === "/api/wishes" && !url.search && !url.hash;
+  const content = valid ? escapeHtml(url.href) : "";
+  return template.replace('<meta name="wishes-api" content="/api/wishes" />',
+    () => `<meta name="wishes-api" content="${content}" />`);
+}
+
 async function handler(req, res) {
   // Never let a shared cache reuse one guest's invitation for another guest.
   res.setHeader("Cache-Control", "private, no-store");
@@ -55,7 +66,7 @@ async function handler(req, res) {
   }
   try {
     const template = await readFile(path.join(__dirname, "..", "dist", "index.html"), "utf8");
-    const html = renderInvitation(template, req.url);
+    const html = renderInvitation(configureWishesApi(template, process.env.WISHES_API_URL), req.url);
     res.statusCode = 200;
     res.end(req.method === "HEAD" ? undefined : html);
   } catch {
@@ -66,3 +77,4 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.renderInvitation = renderInvitation;
+module.exports.configureWishesApi = configureWishesApi;

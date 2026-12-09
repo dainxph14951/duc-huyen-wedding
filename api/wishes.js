@@ -1,4 +1,5 @@
 const { createHmac } = require("node:crypto");
+const { parseWish, maxWishBodyBytes } = require("../lib/wish-input.cjs");
 
 // Vercel Node.js Function. Secrets stay here, outside the static dist/ directory.
 module.exports = async function handler(req, res) {
@@ -52,26 +53,16 @@ module.exports = async function handler(req, res) {
   let body;
   try {
     const raw = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
-    if (!raw || Buffer.byteLength(raw) > 8192) {
+    if (!raw || Buffer.byteLength(raw) > maxWishBodyBytes) {
       return res.status(413).json({ code: "payload_too_large" });
     }
     body = JSON.parse(raw);
   } catch {
     return res.status(400).json({ code: "invalid_input" });
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return res.status(400).json({ code: "invalid_input" });
-  }
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  const id = typeof body.id === "string" ? body.id.toLowerCase() : body.id;
-  const controlCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-  if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
-    || !name || Array.from(name).length > 80 || /[\r\n\t]/.test(name)
-    || !message || Array.from(message).length > 1000
-    || controlCharacters.test(name + message)) {
-    return res.status(400).json({ code: "invalid_input" });
-  }
+  const wish = parseWish(body);
+  if (!wish) return res.status(400).json({ code: "invalid_input" });
+  const { id, name, message } = wish;
 
   const databaseUrl = process.env.SUPABASE_URL;
   const secret = process.env.SUPABASE_SECRET_KEY;

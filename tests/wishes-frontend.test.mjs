@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 const source = readFileSync(new URL("../script.js", import.meta.url), "utf8")
   .split("/* ---------- Lời chúc ---------- */")[1].split("/* ---------- Bàn phím ---------- */")[0];
 
-function setup(respond) {
+function setup(respond, endpoint) {
   const name = { value: "Khách mời", focus() {} };
   const message = { value: "Trăm năm hạnh phúc ♥", focus() {} };
   const submit = {};
@@ -22,6 +22,7 @@ function setup(respond) {
     reset() { name.value = ""; message.value = ""; },
   };
   const nodes = { "#wishesForm": form, "#wishesStatus": status };
+  if (endpoint !== undefined) nodes['meta[name="wishes-api"]'] = { content: endpoint };
   const requests = [];
   runInNewContext(source, {
     document: { querySelector: (selector) => nodes[selector] || null, querySelectorAll: () => [], dispatchEvent() {} },
@@ -43,6 +44,14 @@ test("success clears text only after a matching database receipt", async () => {
   assert.equal(ui.message.value, "");
   assert.equal(ui.submit.disabled, false);
   assert.equal(ui.requests[0].url, "/api/wishes");
+});
+
+test("posts to the configured Worker URL", async () => {
+  const endpoint = "https://wishes.example.com/api/wishes";
+  const ui = setup(async ({ id }) => ({ ok: true, json: async () => ({ saved: true, id }) }), endpoint);
+  await ui.send();
+  assert.equal(ui.requests[0].url, endpoint);
+  assert.match(ui.status.textContent, /Đã gửi lời chúc/);
 });
 
 test("lost response keeps text and retry ID; changed text uses a new ID", async () => {

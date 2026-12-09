@@ -633,6 +633,11 @@ wishesForm?.addEventListener("submit", async (event) => {
     (!name ? nameField : messageField).focus();
     return;
   }
+  const endpoint = document.querySelector('meta[name="wishes-api"]')?.content ?? "/api/wishes";
+  if (!endpoint) {
+    wishesStatus.textContent = "Chức năng nhận lời chúc chưa sẵn sàng. Bạn vui lòng quay lại sau nhé.";
+    return;
+  }
   if (typeof globalThis.crypto?.randomUUID !== "function") {
     wishesStatus.textContent = "Bạn vui lòng mở thiệp bằng HTTPS trên trình duyệt mới để gửi lời chúc nhé.";
     return;
@@ -649,7 +654,7 @@ wishesForm?.addEventListener("submit", async (event) => {
   wishesStatus.textContent = "Đang gửi lời chúc của bạn…";
   submitButton.textContent = "Đang gửi…";
   try {
-    const response = await fetch("/api/wishes", {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pendingWish),
@@ -826,6 +831,8 @@ document.addEventListener("keydown", (event) => {
     emit();
   }
   async function load() {
+    const endpoint = document.querySelector('meta[name="wishes-api"]')?.content ?? "/api/wishes";
+    if (!endpoint) return;
     const rows = new Map();
     try {
       // Fetch every page, not just the first 100 wishes. IDs are deduplicated across pages.
@@ -834,7 +841,7 @@ document.addEventListener("keydown", (event) => {
         const timeout = setTimeout(() => controller.abort(), 12000);
         let batch;
         try {
-          const response = await fetch(`/api/wishes?offset=${offset}`, { cache: "no-store", signal: controller.signal });
+          const response = await fetch(`${endpoint}?offset=${offset}`, { cache: "no-store", signal: controller.signal });
           if (!response.ok) throw new Error("Unavailable");
           const result = await response.json();
           if (!Array.isArray(result?.wishes) || result.wishes.some((row) => !row

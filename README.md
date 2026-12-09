@@ -73,7 +73,55 @@ HTML/CSS/JS từ link mà vẫn cho khách truy cập công khai cùng nội dun
 Nếu bổ sung dữ liệu hoặc logic riêng tư, cần xử lý ở backend và kiểm tra quyền
 truy cập trên từng API; chặn phím tắt hoặc CORS không thay thế xác thực.
 
-## Nhận lời chúc chung (Vercel + Supabase)
+## API lời chúc qua Cloudflare Worker + D1
+
+Khi Vercel có biến `WISHES_API_URL`, trình duyệt gọi trực tiếp Worker cho cả form gửi lời chúc và các dải lời chúc nổi. Worker lưu dữ liệu qua binding `DB` của D1. Nếu chưa cấu hình biến này, thiệp tiếp tục gọi API Vercel + Supabase.
+
+| Yêu cầu | Kết quả |
+| --- | --- |
+| `GET /api/wishes?offset=0` | `200` với `{ "wishes": [...] }`, tối đa 100 dòng mỗi trang. Mỗi dòng có `id`, `name`, `message`, `created_at`. |
+| `POST /api/wishes` với JSON `{ "id": "<uuid-v4>", "name": "…", "message": "…" }` | `200` với `{ "saved": true, "id": "<uuid-v4>" }` sau khi xác nhận lưu. Gửi lại cùng ID, nội dung và IP trả cùng kết quả. |
+| `OPTIONS /api/wishes` | `204` cho preflight CORS từ origin của thiệp. |
+
+Tên dài 1–80 ký tự, lời chúc dài 1–1.000 ký tự. Worker giới hạn một lượt gửi mới mỗi 30 giây theo IP (`429`), dùng HMAC để lưu mã băm IP trong D1. Dùng lại ID với thông tin khác trả `409`.
+
+### Triển khai và kết nối Vercel
+
+1. Chạy `npx wrangler login` và `npx wrangler d1 create wedding-wishes`, hoặc chọn database đã có. Điền `database_id` vào `wrangler.toml` và kiểm tra `WISHES_ALLOWED_ORIGINS`. Nếu thiệp dùng nhiều tên miền, liệt kê các origin đầy đủ, phân cách bằng dấu phẩy.
+2. Tạo bảng và triển khai Worker từ thư mục gốc.
+
+   ```sh
+   npx wrangler d1 migrations apply wedding-wishes --remote
+   npx wrangler deploy
+   openssl rand -hex 32 | npx wrangler secret put WISHES_IP_SECRET
+   ```
+
+3. Nếu Supabase đã có lời chúc, xuất bảng `wedding_wishes` và nhập vào D1 trước khi chuyển URL. Giữ `id`, `name`, `message`, `sender_hash`, `created_at`; chuyển thời gian về UTC theo dạng `YYYY-MM-DDTHH:mm:ss.SSSZ` để D1 sắp xếp đúng. Chuẩn bị file chứa các lệnh `INSERT` tương thích SQLite rồi nhập bằng `npx wrangler d1 execute wedding-wishes --remote --file=/duong-dan/wishes-import.sql`. Kiểm tra số dòng và nhập bổ sung các lời chúc phát sinh trong lúc chuyển. [Nhập dữ liệu vào D1](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
+4. Đặt `WISHES_API_URL=https://<worker>.<subdomain>.workers.dev/api/wishes` trong biến môi trường Production trên Vercel rồi redeploy. Gửi thử từ trang thiệp và xem bản ghi trong Cloudflare → D1 → `wedding-wishes`. Khi hoàn tất chuyển đổi, có thể gỡ biến Supabase khỏi Vercel để dừng ghi vào cơ sở dữ liệu cũ.
+
+### Kiểm tra local với D1
+
+Dùng Node.js 22 trở lên. Chạy các lệnh sau ở thư mục gốc.
+
+```sh
+npm ci
+npm run dev
+```
+
+Mở `http://127.0.0.1:3000`. `npm run dev` tự áp dụng migration, khởi động Worker và chuyển `/api/wishes` đến Worker. Dữ liệu thử được lưu trong `.wrangler/state` trên máy. Có thể dùng `WEDDING_DEV_PORT` để đổi cổng hoặc đặt `WISHES_API_URL` nếu muốn trình duyệt gọi thẳng một Worker đã chạy. Sau khi đổi biến môi trường, khởi động lại preview.
+
+Có thể gọi API từ terminal để thử đọc và gửi lời chúc.
+
+```sh
+curl 'http://127.0.0.1:3000/api/wishes?offset=0'
+curl 'http://127.0.0.1:3000/api/wishes' \
+  -H 'Content-Type: application/json' \
+  --data "{\"id\":\"$(uuidgen)\",\"name\":\"Khách mời\",\"message\":\"Chúc mừng hai bạn!\"}"
+```
+
+[D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+## API lời chúc hiện có trên Vercel + Supabase
 
 Nút **Gửi lời chúc** ở thanh menu dưới mở modal nhập tên và nội dung.
 Trang gửi `POST /api/wishes`; Vercel Function lưu vào Supabase bằng khóa
@@ -138,23 +186,7 @@ hay rate limit của hosting nếu website bị bot gửi hàng loạt.
 Chạy `npm test` để kiểm tra API và luồng gửi frontend với database mô phỏng.
 Kiểm tra SQL tích hợp cần PostgreSQL/Supabase thật.
 
-### Test local có API
-
-Live Server (`127.0.0.1:5500`), mở file HTML trực tiếp và Sites ở chế độ static
-chỉ hiển thị giao diện, không chạy API. Để thử gửi lời chúc trên máy:
-
-1. Dùng Node.js 22 trở lên. Tạo file `.env` ở gốc repository theo `.env.example`.
-   Điền `SUPABASE_URL` và `SUPABASE_SECRET_KEY` thật vào `.env` tại máy của bạn.
-2. Chạy SQL tạo bảng trên Supabase nếu chưa chạy.
-3. Chạy `npm run dev`, mở **http://127.0.0.1:3000** (thay cho cổng 5500).
-4. Gửi lời chúc test, kiểm tra tại Supabase → Table Editor → `wedding_wishes`.
-   Local dùng database ghi trong `.env`, nên lời chúc test cũng được lưu thật.
-
-Server local chỉ công khai HTML/CSS/JS và ảnh; không phục vụ `.env` hoặc mã API.
-Đổi `.env`/mã server cần dừng và chạy lại. Có thể đổi cổng bằng biến
-`WEDDING_DEV_PORT`. Khi triển khai Vercel vẫn dùng Function gốc và biến môi trường
-trong Vercel Settings; `.env` local không tự được đưa lên Vercel.
-Nếu muốn giả lập môi trường Vercel bằng CLI, có thể dùng `vercel dev`.
+Để kiểm tra riêng API Vercel + Supabase, có thể dùng `vercel dev` với môi trường thử nghiệm Supabase. Live Server và mở HTML trực tiếp chỉ phục vụ giao diện. Dùng `npm run dev` để thử luồng Cloudflare Worker + D1 trên máy.
 
 Tham khảo: [Vercel Node.js Functions](https://vercel.com/docs/functions/runtimes/node-js),
 [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys),

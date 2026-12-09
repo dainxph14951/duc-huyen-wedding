@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const handler = require("../api/invitation.js");
-const { renderInvitation } = handler;
+const { renderInvitation, configureWishesApi } = handler;
 const template = readFileSync(require.resolve("../index.html"), "utf8");
 const script = readFileSync(require.resolve("../script.js"), "utf8")
   .split("// Chỉ hạn chế thao tác thông thường;")[0];
@@ -14,6 +14,15 @@ function frontend(search) {
   runInNewContext(script, { URLSearchParams, window: { location: { search } }, document });
   return { document, nodes };
 }
+
+test("configures the Worker URL without interfering with guest personalization", () => {
+  const endpoint = "https://wishes.example.com/api/wishes";
+  const html = renderInvitation(configureWishesApi(template, endpoint), "/?Anh%20%C4%90%E1%BA%A1i");
+  assert.ok(html.includes(`<meta name="wishes-api" content="${endpoint}" />`));
+  assert.ok(html.includes("<title>Thân mời Anh Đại"));
+  assert.equal(configureWishesApi(template, undefined), template);
+  assert.ok(configureWishesApi(template, "https://wishes.example.com/").includes('<meta name="wishes-api" content="" />'));
+});
 
 test("personalizes visible names and share metadata in the initial HTML without JavaScript", () => {
   const html = renderInvitation(template, "/?guest=Anh%20%C4%90%E1%BA%A1i");
