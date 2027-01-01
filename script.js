@@ -1128,7 +1128,7 @@ document.addEventListener("visibilitychange", resetAllDepth);
 depthPointer.addEventListener("change", resetAllDepth);
 reduceMotionQuery.addEventListener("change", resetAllDepth);
 
-/* Cánh hoa và hoa bung khi mở thiệp, lấy nhịp nhẹ từ mẫu Maison. */
+/* Lá phong rơi dọc hai mép thiệp, cánh hoa bung khi mở. */
 (() => {
   const canvas = document.createElement("canvas");
   canvas.className = "wedding-petals";
@@ -1139,11 +1139,20 @@ reduceMotionQuery.addEventListener("change", resetAllDepth);
   document.body.append(canvas, progress);
   const ctx = canvas.getContext("2d");
   let width = 0, height = 0, frame = 0, previous = 0;
-  let petals = [], burst = [];
+  let leaves = [], burst = [];
+  const maple = new Path2D(
+    "M0 -16 L3 -9 L6 -11 L5 -3 L10 -8 L10 -5 L15 -6 L13 -1 L16 0 " +
+    "L8 6 L10 9 L1 8 L-1 8 L-10 9 L-8 6 L-16 0 L-13 -1 L-15 -6 " +
+    "L-10 -5 L-10 -8 L-5 -3 L-6 -11 L-3 -9 Z"
+  );
+  const veins = new Path2D("M0 8 L0 -12 M0 7 L12 -3 M0 7 L-12 -3 M0 7 L7 7 M0 7 L-7 7");
+  const stem = new Path2D("M0 7 Q0 13 -3 16");
+  const colors = ["#c7547b", "#e88783", "#dca465", "#de739a"];
   const photos = [...document.querySelectorAll(".feature__photo img")];
 
   function resize() {
     const bounds = document.querySelector("main").getBoundingClientRect();
+    const oldHeight = height;
     width = Math.min(bounds.width, 440);
     height = window.innerHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -1152,10 +1161,18 @@ reduceMotionQuery.addEventListener("change", resetAllDepth);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     ctx?.setTransform(ratio, 0, 0, ratio, 0, 0);
-    petals = Array.from({ length: width < 400 ? 13 : 18 }, () => ({
-      x: Math.random() * width, y: Math.random() * height,
-      size: 3 + Math.random() * 3, speed: 13 + Math.random() * 17,
-      phase: Math.random() * Math.PI * 2, rotation: Math.random() * Math.PI,
+    // Giữ vị trí khi thanh địa chỉ trên điện thoại co lại lúc cuộn.
+    if (leaves.length && oldHeight) {
+      leaves.forEach((leaf) => { leaf.y *= height / oldHeight; });
+      return;
+    }
+    const count = width < 400 ? 7 : 9;
+    leaves = Array.from({ length: count }, (_, i) => ({
+      side: i % 2, inset: .09 + Math.random() * .12,
+      y: (i + Math.random() * .6) * height / count,
+      scale: .48 + Math.random() * .34, speed: 22 + Math.random() * 18,
+      phase: Math.random() * Math.PI * 2, rotation: Math.random() * Math.PI * 2,
+      color: colors[i % colors.length],
     }));
   }
   function allowed() {
@@ -1176,19 +1193,37 @@ reduceMotionQuery.addEventListener("change", resetAllDepth);
     ctx.fill();
     ctx.restore();
   }
+  function drawLeaf(leaf, dt) {
+    leaf.phase += dt * (.65 + leaf.scale * .5);
+    const sway = Math.sin(leaf.phase);
+    leaf.y += dt * leaf.speed * (1 + .16 * Math.cos(leaf.phase * 2));
+    if (leaf.y > height + 22) {
+      leaf.y = -22;
+      leaf.inset = .09 + Math.random() * .12;
+    }
+    const edge = width * (leaf.inset + .06 * sway);
+    const tilt = Math.sin(leaf.phase * 1.4);
+    ctx.save();
+    ctx.translate(leaf.side ? width - edge : edge, leaf.y);
+    ctx.rotate(leaf.rotation + sway * .8 + leaf.phase * .24);
+    ctx.scale(leaf.scale * (.75 + .25 * tilt), leaf.scale);
+    ctx.globalAlpha = .48 + .12 * tilt;
+    ctx.fillStyle = ctx.strokeStyle = leaf.color;
+    ctx.fill(maple);
+    ctx.lineWidth = 1.5;
+    ctx.stroke(stem);
+    ctx.strokeStyle = "rgba(255, 246, 230, .8)";
+    ctx.lineWidth = 1;
+    ctx.stroke(veins);
+    ctx.restore();
+  }
   function paint(time) {
     frame = 0;
     if (!allowed()) return;
     const dt = previous ? Math.min((time - previous) / 1000, .05) : 0;
     previous = time;
     ctx.clearRect(0, 0, width, height);
-    petals.forEach((p) => {
-      p.y += p.speed * dt;
-      p.x += Math.sin(time * .0005 + p.phase) * 9 * dt;
-      p.rotation += dt * .35;
-      if (p.y > height + 12) { p.y = -12; p.x = Math.random() * width; }
-      drawPetal(p, .24);
-    });
+    leaves.forEach((leaf) => drawLeaf(leaf, dt));
     burst = burst.filter((p) => p.life > 0);
     burst.forEach((p) => {
       p.life -= dt;
